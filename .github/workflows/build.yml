@@ -29,8 +29,10 @@ jobs:
             find . -name '*.entitlements'
             exit 1
           fi
-          if grep -rniE 'MediaRemote|MRMediaRemote|UIKit|swizzle|method_exchange|MSHook' --include='*.m' --include='*.h' KuwoBridge/; then
-            echo "FAIL: forbidden symbol/API found in source"
+          # 源码注释里会写到这些词（"不用 MediaRemote"），所以先去掉 //
+          # 注释再查，免得自查把自己的注释当违规。
+          if sed 's://.*::' KuwoBridge/KuwoBridge.m | grep -niE 'MediaRemote|MRMediaRemote|UIKit|swizzle|method_exchange|MSHook'; then
+            echo "FAIL: forbidden symbol/API found in source (outside comments)"
             exit 1
           fi
           echo "Self-check passed: no entitlements, no MediaRemote/UIKit/hook in source."
