@@ -50,6 +50,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -sdk iphoneos \
             build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            DEAD_CODE_STRIPPING=NO \
             CONFIGURATION_BUILD_DIR=$PWD/build
 
       - name: Verify dylib
@@ -66,7 +67,7 @@ jobs:
           ARCHES=$(lipo -archs "$DYLIB")
           test "$ARCHES" = "arm64" || { echo "FAIL: archs are [$ARCHES], want exactly arm64"; exit 1; }
           echo "--- constructor (__mod_init_func) ---"
-          otool -l "$DYLIB" | grep -q '__mod_init_func' || { echo "FAIL: no __mod_init_func (constructor entry missing)"; exit 1; }
+          otool -l "$DYLIB" | grep -q '__mod_init_func' || { echo "FAIL: no __mod_init_func (constructor entry missing)"; echo "--- load-command sections (debug) ---"; otool -l "$DYLIB" | grep -E 'sectname|segname'; exit 1; }
           echo "constructor section present"
           echo "--- no MediaRemote symbols ---"
           if nm -gU "$DYLIB" 2>/dev/null | grep -i 'MediaRemote\|MRMediaRemote'; then

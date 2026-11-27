@@ -168,7 +168,7 @@ static void KBPoll(void) {
 
 #pragma mark - Entry point
 
-__attribute__((constructor))
+__attribute__((constructor, used))
 static void KuwoBridgeInit(void) {
     @autoreleasepool {
         gKBDocumentsDir = KBResolveDocumentsDir();
