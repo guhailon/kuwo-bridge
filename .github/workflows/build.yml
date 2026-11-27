@@ -1,0 +1,80 @@
+# KuwoBridge 0.1.0 云端编译：单个未签名 .dylib，LC 启动客体时自己重签。
+# 做法照 LCProbe 的 build.yml，但产物是 dylib 不是 IPA：
+# xcodebuild build（不用 archive），签名关掉，验包后上传 artifact。
+# 推代码就自动跑；跑完在该次运行的 Artifacts 里下载 KuwoBridge.dylib。
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Self-check
+        # 探针的红线：仓库里不许有 entitlements 文件；
+        # 源码里不许出现 MediaRemote / UIKit / hook / swizzle。
+        run: |
+          if find . -name '*.entitlements' -print -quit | grep -q .; then
+            echo "FAIL: found *.entitlements in repo"
+            find . -name '*.entitlements'
+            exit 1
+          fi
+          if grep -rniE 'MediaRemote|MRMediaRemote|UIKit|swizzle|method_exchange|MSHook' --include='*.m' --include='*.h' KuwoBridge/; then
+            echo "FAIL: forbidden symbol/API found in source"
+            exit 1
+          fi
+          echo "Self-check passed: no entitlements, no MediaRemote/UIKit/hook in source."
+
+      - name: Build dylib (unsigned)
+        run: |
+          xcodebuild -project KuwoBridge.xcodeproj \
+            -scheme KuwoBridge \
+            -configuration Release \
+            build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Verify dylib
+        run: |
+          DYLIB=$(find build -name 'KuwoBridge.dylib' | head -n 1)
+          echo "dylib: $DYLIB"
+          test -n "$DYLIB" || { echo "FAIL: KuwoBridge.dylib not found"; exit 1; }
+          ls -la "$DYLIB"
+          file "$DYLIB"
+          echo "--- lipo ---"
+          lipo -info "$DYLIB"
+          lipo -info "$DYLIB" | grep -q 'arm64' || { echo "FAIL: not arm64"; exit 1; }
+          # 必须是瘦 arm64 单架构（不要 arm64e / 不要胖包）
+          ARCHES=$(lipo -archs "$DYLIB")
+          test "$ARCHES" = "arm64" || { echo "FAIL: archs are [$ARCHES], want exactly arm64"; exit 1; }
+          echo "--- constructor (__mod_init_func) ---"
+          otool -l "$DYLIB" | grep -q '__mod_init_func' || { echo "FAIL: no __mod_init_func (constructor entry missing)"; exit 1; }
+          echo "constructor section present"
+          echo "--- no MediaRemote symbols ---"
+          if nm -gU "$DYLIB" 2>/dev/null | grep -i 'MediaRemote\|MRMediaRemote'; then
+            echo "FAIL: MediaRemote symbols present"
+            exit 1
+          fi
+          echo "no MediaRemote symbols"
+          echo "--- linked frameworks ---"
+          otool -L "$DYLIB"
+          otool -L "$DYLIB" | grep -q 'MediaPlayer' || { echo "FAIL: MediaPlayer not linked"; exit 1; }
+          otool -L "$DYLIB" | grep -q 'Foundation' || { echo "FAIL: Foundation not linked"; exit 1; }
+          echo "linked: Foundation + MediaPlayer only (plus system libSystem)"
+          cp "$DYLIB" ./KuwoBridge.dylib
+          ls -la ./KuwoBridge.dylib
+          shasum -a 256 ./KuwoBridge.dylib
+
+      - name: Upload dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KuwoBridge-0.1.0
+          path: KuwoBridge.dylib
