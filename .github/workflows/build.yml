@@ -38,11 +38,19 @@ jobs:
           echo "Self-check passed: no entitlements, no MediaRemote/UIKit/hook in source."
 
       - name: Build dylib (unsigned)
+        # 注意：必须显式指定 iOS 真机 destination，否则无 destination 时
+        # xcodebuild 会默认编 Mac Catalyst（arm64-apple-ios16.0-macabi，
+        # 产物进 Release-maccatalyst），且产物默认进 DerivedData 而不是
+        # ./build——2026-11-28 00:44 的 attempt 9 就是这么失败的
+        #（build 成功，verify 里 find build 找不到 dylib）。
         run: |
           xcodebuild -project KuwoBridge.xcodeproj \
             -scheme KuwoBridge \
             -configuration Release \
-            build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CONFIGURATION_BUILD_DIR=$PWD/build
 
       - name: Verify dylib
         run: |
