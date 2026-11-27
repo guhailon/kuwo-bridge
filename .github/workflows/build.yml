@@ -66,8 +66,12 @@ jobs:
           # 必须是瘦 arm64 单架构（不要 arm64e / 不要胖包）
           ARCHES=$(lipo -archs "$DYLIB")
           test "$ARCHES" = "arm64" || { echo "FAIL: archs are [$ARCHES], want exactly arm64"; exit 1; }
-          echo "--- constructor (__mod_init_func) ---"
-          otool -l "$DYLIB" | grep -q '__mod_init_func' || { echo "FAIL: no __mod_init_func (constructor entry missing)"; echo "--- load-command sections (debug) ---"; otool -l "$DYLIB" | grep -E 'sectname|segname'; exit 1; }
+          echo "--- constructor (__mod_init_func / __init_offsets) ---"
+          # 新工具链（Xcode 26）在 arm64 上把初始化函数记在
+          # __TEXT,__init_offsets（chained fixups），不再是旧的
+          # __DATA,__mod_init_func；两种都算入口存在。
+          otool -l "$DYLIB" | grep -qE '__mod_init_func|__init_offsets' || { echo "FAIL: no initializer section (neither __mod_init_func nor __init_offsets)"; echo "--- load-command sections (debug) ---"; otool -l "$DYLIB" | grep -E 'sectname|segname'; exit 1; }
+          echo "constructor section present"
           echo "constructor section present"
           echo "--- no MediaRemote symbols ---"
           if nm -gU "$DYLIB" 2>/dev/null | grep -i 'MediaRemote\|MRMediaRemote'; then
